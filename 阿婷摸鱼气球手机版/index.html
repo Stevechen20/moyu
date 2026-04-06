@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>阿婷摸鱼游戏 - 控制台增强版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background: #fce7f3; 
+            touch-action: none; 
+            -webkit-user-select: none; 
+            user-select: none; 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        canvas { display: block; width: 100vw; height: 100vh; }
+        .ui-panel { 
+            position: absolute; 
+            top: env(safe-area-inset-top, 20px); 
+            left: 0; 
+            width: 100%; 
+            display: flex; 
+            justify-content: center; 
+            gap: 15px; 
+            pointer-events: none; 
+            z-index: 10; 
+        }
+        .stat-card { 
+            background: rgba(255, 255, 255, 0.9); 
+            padding: 10px 20px; 
+            border-radius: 18px; 
+            border: 2px solid #bae6fd; 
+            color: #0369a1; 
+            text-align: center; 
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        /* 设置按钮 */
+        #settingsToggle {
+            position: absolute;
+            top: env(safe-area-inset-top, 20px);
+            right: 20px;
+            z-index: 100;
+            background: rgba(255,255,255,0.5);
+            padding: 8px;
+            border-radius: 50%;
+            pointer-events: auto;
+            opacity: 0.5;
+        }
+        /* 控制面板样式 */
+        #adminPanel {
+            display: none;
+            position: fixed;
+            top: 0;
+            right: 0;
+            width: 80%;
+            max-width: 300px;
+            height: 100%;
+            background: white;
+            z-index: 200;
+            box-shadow: -5px 0 20px rgba(0,0,0,0.2);
+            padding: 20px;
+            overflow-y: auto;
+            pointer-events: auto;
+        }
+        .overlay { 
+            position: absolute; 
+            top: 0; 
+            left: 0; 
+            width: 100%; 
+            height: 100%; 
+            background: rgba(0, 0, 0, 0.6); 
+            backdrop-filter: blur(10px); 
+            display: flex; 
+            flex-direction: column; 
+            justify-content: center; 
+            align-items: center; 
+            z-index: 20; 
+            color: white; 
+            text-align: center; 
+            padding: 30px;
+        }
+        .btn-start { 
+            background: #f43f5e; 
+            color: white; 
+            font-weight: bold; 
+            padding: 18px 70px; 
+            border-radius: 60px; 
+            font-size: 1.6rem; 
+            border: 4px solid rgba(255,255,255,0.3); 
+            pointer-events: auto; 
+            box-shadow: 0 10px 25px rgba(244, 63, 94, 0.4);
+        }
+        label { display: block; margin-top: 15px; font-weight: bold; font-size: 14px; color: #555; }
+        input[type="range"] { width: 100%; }
+        .config-val { float: right; color: #f43f5e; }
+    </style>
+</head>
+<body>
+    <!-- 设置按钮（齿轮） -->
+    <div id="settingsToggle" onclick="toggleAdminPanel()">⚙️</div>
+
+    <!-- 后台控制面板 -->
+    <div id="adminPanel">
+        <div class="flex justify-between items-center mb-4">
+            <h3 class="text-xl font-bold">后台管理控制</h3>
+            <button onclick="toggleAdminPanel()" class="text-2xl">×</button>
+        </div>
+        <p class="text-xs text-gray-400 mb-4">修改后点击“保存并重开”生效</p>
+
+        <label>游戏时间 (s): <span id="val-time" class="config-val">10</span></label>
+        <input type="range" id="input-time" min="5" max="60" step="1">
+
+        <label>获胜目标分: <span id="val-win" class="config-val">35</span></label>
+        <input type="range" id="input-win" min="10" max="100" step="5">
+
+        <label>气球数量 (密度): <span id="val-count" class="config-val">14</span></label>
+        <input type="range" id="input-count" min="5" max="30" step="1">
+
+        <label>全场速度倍率: <span id="val-speed" class="config-val">1.0</span></label>
+        <input type="range" id="input-speed" min="0.5" max="3.0" step="0.1">
+
+        <button onclick="saveAndRestart()" class="w-full mt-8 bg-blue-500 text-white py-3 rounded-lg font-bold">保存并重开</button>
+        <button onclick="resetToDefault()" class="w-full mt-2 text-gray-400 py-2 text-sm underline">恢复默认</button>
+    </div>
+
+    <!-- 游戏 UI -->
+    <div class="ui-panel">
+        <div class="stat-card">
+            <div class="text-[10px] font-bold opacity-60">SCORE</div>
+            <div id="scoreVal" class="text-2xl font-black">0</div>
+        </div>
+        <div class="stat-card">
+            <div class="text-[10px] font-bold opacity-60">TIME</div>
+            <div id="timerVal" class="text-2xl font-black text-rose-500">10</div>
+        </div>
+    </div>
+
+    <div id="gameMenu" class="overlay">
+        <h1 id="menuTitle" class="text-5xl font-black mb-4">阿婷摸鱼挑战</h1>
+        <p id="menuDesc" class="mb-10 text-base opacity-90 leading-relaxed"></p>
+        <button id="startBtn" class="btn-start" onclick="startGame()">开始挑战</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        // 默认配置
+        const DEFAULT_CONFIG = {
+            gameTime: 10,
+            winningScore: 35,
+            balloonCount: 14,
+            speedScale: 1.0,
+            bgImage: './dise.jpg'
+        };
+
+        // 当前运行配置
+        let GAME_CONFIG = { ...DEFAULT_CONFIG };
+
+        // 从本地存储加载配置
+        function loadConfig() {
+            const saved = localStorage.getItem('ating_game_config');
+            if (saved) {
+                GAME_CONFIG = { ...GAME_CONFIG, ...JSON.parse(saved) };
+            }
+            updateAdminUI();
+        }
+
+        function updateAdminUI() {
+            document.getElementById('input-time').value = GAME_CONFIG.gameTime;
+            document.getElementById('val-time').innerText = GAME_CONFIG.gameTime;
+            document.getElementById('input-win').value = GAME_CONFIG.winningScore;
+            document.getElementById('val-win').innerText = GAME_CONFIG.winningScore;
+            document.getElementById('input-count').value = GAME_CONFIG.balloonCount;
+            document.getElementById('val-count').innerText = GAME_CONFIG.balloonCount;
+            document.getElementById('input-speed').value = GAME_CONFIG.speedScale;
+            document.getElementById('val-speed').innerText = GAME_CONFIG.speedScale.toFixed(1);
+        }
+
+        // 监听输入变化
+        ['time', 'win', 'count', 'speed'].forEach(key => {
+            const input = document.getElementById('input-' + key);
+            input.oninput = () => {
+                document.getElementById('val-' + key).innerText = key === 'speed' ? parseFloat(input.value).toFixed(1) : input.value;
+            };
+        });
+
+        function toggleAdminPanel() {
+            const p = document.getElementById('adminPanel');
+            p.style.display = p.style.display === 'block' ? 'none' : 'block';
+        }
+
+        function saveAndRestart() {
+            GAME_CONFIG.gameTime = parseInt(document.getElementById('input-time').value);
+            GAME_CONFIG.winningScore = parseInt(document.getElementById('input-win').value);
+            GAME_CONFIG.balloonCount = parseInt(document.getElementById('input-count').value);
+            GAME_CONFIG.speedScale = parseFloat(document.getElementById('input-speed').value);
+            
+            localStorage.setItem('ating_game_config', JSON.stringify(GAME_CONFIG));
+            location.reload();
+        }
+
+        function resetToDefault() {
+            if(confirm("确定要恢复默认设置吗？")) {
+                localStorage.removeItem('ating_game_config');
+                location.reload();
+            }
+        }
+
+        // 气球类型定义（受全场倍率影响）
+        const BALLOON_TYPES = [
+            { r: 22, sMin: 5, sMax: 8, p: 1, color: '#fb7185', type: 'oval', turb: 2 },
+            { r: 28, sMin: 8, sMax: 12, p: 2, color: '#60a5fa', type: 'circle', turb: 4 },
+            { r: 16, sMin: 12, sMax: 18, p: 5, color: '#f472b6', type: 'heart', turb: 8 }
+        ];
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreVal = document.getElementById('scoreVal');
+        const timerVal = document.getElementById('timerVal');
+        const gameMenu = document.getElementById('gameMenu');
+
+        let width, height, score = 0, timeLeft, gameState = 'ready';
+        let balloons = [], particles = [], timerInterval;
+
+        const bgImg = new Image();
+        let bgLoaded = false;
+        bgImg.onload = () => { bgLoaded = true; };
+        bgImg.src = GAME_CONFIG.bgImage;
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width * window.devicePixelRatio;
+            canvas.height = height * window.devicePixelRatio;
+            ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        class Balloon {
+            constructor() { this.init(); }
+            init() {
+                const type = BALLOON_TYPES[Math.floor(Math.random() * BALLOON_TYPES.length)];
+                this.radius = type.r;
+                this.x = Math.random() * (width - this.radius * 2) + this.radius;
+                this.y = height + this.radius + 100;
+                // 应用全场速度倍率
+                this.speed = (type.sMin + Math.random() * (type.sMax - type.sMin)) * GAME_CONFIG.speedScale;
+                this.color = type.color;
+                this.points = type.p;
+                this.shapeType = type.type;
+                this.turb = type.turb * GAME_CONFIG.speedScale; 
+                this.phi = Math.random() * Math.PI * 2;
+                this.freq1 = 0.05 + Math.random() * 0.05;
+            }
+            update() {
+                this.y -= this.speed;
+                this.phi += this.freq1;
+                this.x += Math.sin(this.phi) * this.turb;
+                if (this.x < this.radius) this.x = this.radius;
+                if (this.x > width - this.radius) this.x = width - this.radius;
+                if (this.y < -this.radius * 4) this.init();
+            }
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.fillStyle = this.color;
+                if (this.shapeType === 'oval') {
+                    ctx.beginPath(); ctx.ellipse(0, 0, this.radius * 0.75, this.radius, 0, 0, Math.PI * 2); ctx.fill();
+                } else if (this.shapeType === 'circle') {
+                    ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI * 2); ctx.fill();
+                } else if (this.shapeType === 'heart') {
+                    ctx.beginPath(); const s = this.radius * 1.1;
+                    ctx.moveTo(0, s * 0.3); ctx.bezierCurveTo(0, 0, -s, 0, -s, s * 0.5);
+                    ctx.bezierCurveTo(-s, s * 0.9, 0, s * 1.3, 0, s * 1.6);
+                    ctx.bezierCurveTo(0, s * 1.3, s, s * 0.9, s, s * 0.5);
+                    ctx.bezierCurveTo(s, 0, 0, 0, 0, s * 0.3); ctx.fill();
+                }
+                ctx.restore();
+            }
+        }
+
+        function startGame() {
+            score = 0; timeLeft = GAME_CONFIG.gameTime;
+            scoreVal.innerText = score;
+            timerVal.innerText = timeLeft;
+            gameState = 'playing';
+            gameMenu.style.display = 'none';
+            balloons = Array.from({ length: GAME_CONFIG.balloonCount }, () => new Balloon());
+            particles = [];
+            if (timerInterval) clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                timerVal.innerText = timeLeft;
+                if (timeLeft <= 0) endGame();
+            }, 1000);
+        }
+
+        function endGame() {
+            gameState = 'over';
+            clearInterval(timerInterval);
+            gameMenu.style.display = 'flex';
+            const win = score >= GAME_CONFIG.winningScore;
+            document.getElementById('menuTitle').innerText = win ? "🏆 挑战成功！" : "⌛ 时间到！";
+            document.getElementById('menuDesc').innerText = `阿婷得分：${score} / 目标：${GAME_CONFIG.winningScore}\n${win ? '你太强了！' : '加油，再试一次？'}`;
+            document.getElementById('startBtn').innerText = "再次挑战";
+        }
+
+        function handleInput(clientX, clientY) {
+            if (gameState !== 'playing') return;
+            const rect = canvas.getBoundingClientRect();
+            const mx = clientX - rect.left;
+            const my = clientY - rect.top;
+            for (let i = balloons.length - 1; i >= 0; i--) {
+                const b = balloons[i];
+                const d = Math.sqrt((mx - b.x)**2 + (my - b.y)**2);
+                if (d < b.radius + 30) {
+                    score += b.points;
+                    scoreVal.innerText = score;
+                    // 特效
+                    for(let j=0; j<10; j++) particles.push({x:b.x, y:b.y, vx:(Math.random()-0.5)*15, vy:(Math.random()-0.5)*15, a:1, c:b.color});
+                    b.init();
+                    break;
+                }
+            }
+        }
+
+        canvas.addEventListener('mousedown', e => handleInput(e.clientX, e.clientY));
+        canvas.addEventListener('touchstart', e => handleInput(e.touches[0].clientX, e.touches[0].clientY));
+
+        function draw() {
+            ctx.clearRect(0, 0, width, height);
+            if (bgLoaded) {
+                const imgAspect = bgImg.width / bgImg.height;
+                const canvasAspect = width / height;
+                let drawW, drawH, dx, dy;
+                if (canvasAspect > imgAspect) {
+                    drawW = width; drawH = width / imgAspect; dx = 0; dy = (height - drawH) / 2;
+                } else {
+                    drawH = height; drawW = height * imgAspect; dx = (width - drawW) / 2; dy = 0;
+                }
+                ctx.drawImage(bgImg, dx, dy, drawW, drawH);
+            }
+            if (gameState === 'playing') balloons.forEach(b => { b.update(); b.draw(); });
+            for(let i=particles.length-1; i>=0; i--) {
+                const p = particles[i];
+                p.x += p.vx; p.y += p.vy; p.a -= 0.05;
+                ctx.globalAlpha = p.a; ctx.fillStyle = p.c;
+                ctx.fillRect(p.x, p.y, 4, 4);
+                if(p.a <= 0) particles.splice(i, 1);
+            }
+            ctx.globalAlpha = 1;
+            requestAnimationFrame(draw);
+        }
+
+        loadConfig();
+        draw();
+        document.getElementById('menuDesc').innerText = `目标：${GAME_CONFIG.winningScore}分 / 时间：${GAME_CONFIG.gameTime}秒`;
+    </script>
+</body>
+</html>
